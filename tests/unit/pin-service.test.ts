@@ -3,7 +3,7 @@ import {
   adminResetPassword,
   adminResetPin,
   changePin,
-  getResetMode,
+  startReset,
   GENERIC_RESET_ERROR,
   PIN_MISMATCH_ERROR,
   resetPasswordWithPin,
@@ -14,13 +14,56 @@ import { makeFake } from "./helpers/fake-pin-deps"
 const U = { id: "u1", email: "a@x.vn", password: "matkhau-cu" }
 const IP = "1.2.3.4"
 
-describe("getResetMode", () => {
+const mode = async (deps: Parameters<typeof startReset>[0], email: string, ip = IP) => {
+  const r = await startReset(deps, email, ip)
+  return r.ok ? r.data.mode : r
+}
+const getResetMode = (deps: Parameters<typeof startReset>[0], email: string) => mode(deps, email, `ip-${Math.random()}`)
+
+describe("startReset (bước 1)", () => {
   it("asks for the PIN only when the account has one; unknown email looks like 'set_pin'", async () => {
     const { deps, state } = makeFake([U])
     expect(await getResetMode(deps, "a@x.vn")).toBe("set_pin")
     expect(await getResetMode(deps, "khong-co@x.vn")).toBe("set_pin")
     state.pins.set("u1", hashPin("111111"))
     expect(await getResetMode(deps, "a@x.vn")).toBe("enter_pin")
+  })
+  it("locks one IP after 5 calls even across different emails (anti-enumeration), generic message", async () => {
+    const { deps, state } = makeFake([U])
+    for (let i = 0; i < 5; i++) {
+      state.clock.t += 1000
+      expect((await startReset(deps, `e${i}@x.vn`, IP)).ok).toBe(true)
+    }
+    const r = await startReset(deps, "a@x.vn", IP)
+    expect(r.ok).toBe(false)
+    expect((r as { error: string }).error).toContain("thử lại sau")
+    expect(state.events.filter((e) => e.kind === "locked_out")).toHaveLength(1)
+    // IP khác vẫn dùng được
+    expect((await startReset(deps, "a@x.vn", "9.9.9.9")).ok).toBe(true)
+  })
+  it("locks one email after 5 calls even when rotating IPs; unknown email is limited the same way", async () => {
+    const { deps, state } = makeFake([U])
+    for (const email of ["a@x.vn", "la@x.vn"]) {
+      for (let i = 0; i < 5; i++) {
+        state.clock.t += 1000
+        expect((await startReset(deps, email, `10.0.0.${i}`)).ok).toBe(true)
+      }
+      const r = await startReset(deps, email, "10.0.1.1")
+      expect(r.ok).toBe(false)
+      state.clock.t += 16 * 60 * 1000
+    }
+  })
+  it("unlocks 15 minutes after the last call, and blocked calls do not extend the lock", async () => {
+    const { deps, state } = makeFake([U])
+    for (let i = 0; i < 5; i++) {
+      state.clock.t += 1000
+      await startReset(deps, "a@x.vn", IP)
+    }
+    const lockedAt = state.clock.t
+    state.clock.t += 5 * 60 * 1000
+    expect((await startReset(deps, "a@x.vn", IP)).ok).toBe(false)
+    state.clock.t = lockedAt + 15 * 60 * 1000 + 1
+    expect((await startReset(deps, "a@x.vn", IP)).ok).toBe(true)
   })
 })
 

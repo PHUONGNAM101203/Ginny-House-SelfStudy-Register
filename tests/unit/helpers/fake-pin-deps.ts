@@ -6,6 +6,7 @@ export type FakeState = {
   users: Map<string, { id: string; email: string; password: string }>
   pins: Map<string, string>
   attempts: { email: string; ip: string; ok: boolean; at: number }[]
+  starts: { email: string; ip: string; at: number }[]
   events: { kind: SecurityEventKind; userId?: string | null; email?: string | null; actorId?: string | null; ip?: string | null }[]
   raceInsert: boolean
 }
@@ -16,6 +17,7 @@ export function makeFake(users: { id: string; email: string; password: string }[
     users: new Map(users.map((u) => [u.id, { ...u }])),
     pins: new Map(),
     attempts: [],
+    starts: [],
     events: [],
     raceInsert: false,
   }
@@ -40,6 +42,11 @@ export function makeFake(users: { id: string; email: string; password: string }[
       return { email: f.map((a) => a.at), emailIp: f.filter((a) => a.ip === ip).map((a) => a.at) }
     },
     recordAttempt: async (email, ip, ok) => void state.attempts.push({ email, ip, ok, at: state.clock.t }),
+    startTimes: async (email, ip) => {
+      const f = state.starts.filter((s) => state.clock.t - s.at < WINDOW_MS)
+      return { email: f.filter((s) => s.email === email).map((s) => s.at), ip: f.filter((s) => s.ip === ip).map((s) => s.at) }
+    },
+    recordStart: async (email, ip) => void state.starts.push({ email, ip, at: state.clock.t }),
     logEvent: async (e) => void state.events.push(e),
     updatePassword: async (id, password) => {
       const u = state.users.get(id)

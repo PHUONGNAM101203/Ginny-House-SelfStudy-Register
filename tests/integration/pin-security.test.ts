@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import { createClient } from "@supabase/supabase-js"
 import { createPinDeps } from "@/lib/pin/deps"
-import { changePin, getResetMode, resetPasswordWithPin, adminResetPin } from "@/lib/pin/service"
+import { changePin, startReset, resetPasswordWithPin, adminResetPin } from "@/lib/pin/service"
 
 // Chạy trên Supabase LOCAL (supabase start). Không bao giờ trỏ vào VPS/cloud.
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321"
@@ -14,6 +14,12 @@ const admin = createClient(URL_, SERVICE, { auth: { persistSession: false } })
 const email = `pin-test-${Date.now()}@example.com`
 const IP = "10.0.0.1"
 let userId = ""
+let n = 0
+// IP khác nhau mỗi lần để không chạm giới hạn bước 1 ngoài ý muốn.
+const getResetMode = async (deps: Parameters<typeof startReset>[0], e: string) => {
+  const r = await startReset(deps, e, `10.9.0.${++n}`)
+  return r.ok ? r.data.mode : r.error
+}
 
 describe.skipIf(!isLocal || !SERVICE)("forgot-password PIN (local Supabase)", () => {
   beforeAll(async () => {
@@ -81,6 +87,12 @@ describe.skipIf(!isLocal || !SERVICE)("forgot-password PIN (local Supabase)", ()
     // quản lý xoá PIN → lần kế đặt PIN mới
     await adminResetPin(deps, userId, userId)
     expect(await getResetMode(deps, email)).toBe("set_pin")
+
+    // bước 1 bị giới hạn thật trong DB: sau 5 lần theo email thì khoá
+    const lim = `gioi-han-${Date.now()}@example.com`
+    for (let i = 0; i < 5; i++) expect((await startReset(deps, lim, `10.8.0.${i}`)).ok).toBe(true)
+    expect((await startReset(deps, lim, "10.8.0.99")).ok).toBe(false)
+    await admin.from("pin_attempts").delete().eq("email", lim)
 
     const { data: events } = await admin.from("auth_security_events").select("kind").eq("email", email)
     const kinds = (events ?? []).map((e) => e.kind)

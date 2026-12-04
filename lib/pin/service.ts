@@ -1,5 +1,5 @@
 import { burnVerifyTime, hashPin, verifyPin } from "@/lib/pin/hash"
-import { evaluateLock, lockMessage, MAX_FAILS_PER_EMAIL_IP } from "@/lib/pin/rate-limit"
+import { evaluateLock, evaluateStartLock, lockMessage, MAX_FAILS_PER_EMAIL_IP, WINDOW_MS } from "@/lib/pin/rate-limit"
 import type { ActionResult } from "@/types"
 
 export type SecurityEventKind =
@@ -24,6 +24,9 @@ export type PinDeps = {
   deletePin(userId: string): Promise<void>
   failTimes(email: string, ip: string): Promise<{ emailIp: number[]; email: number[] }>
   recordAttempt(email: string, ip: string, succeeded: boolean): Promise<void>
+  /** Các lần gọi bước 1 gần đây: theo email (mọi IP) và theo IP (mọi email). */
+  startTimes(email: string, ip: string): Promise<{ email: number[]; ip: number[] }>
+  recordStart(email: string, ip: string): Promise<void>
   logEvent(e: { kind: SecurityEventKind; userId?: string | null; email?: string | null; actorId?: string | null; ip?: string | null }): Promise<void>
   updatePassword(userId: string, password: string): Promise<void>
   verifyPassword(email: string, password: string): Promise<boolean>
@@ -36,10 +39,21 @@ export const PIN_MISMATCH_ERROR = "Hai lần nhập PIN không khớp"
 
 export type ResetMode = "enter_pin" | "set_pin"
 
-/** Bước 1: email lạ hay chưa có PIN đều hiện "đặt PIN", chỉ tài khoản đã có PIN mới hỏi PIN. */
-export async function getResetMode(deps: PinDeps, email: string): Promise<ResetMode> {
+/**
+ * Bước 1: email lạ hay chưa có PIN đều hiện "đặt PIN", chỉ tài khoản đã có PIN mới hỏi PIN.
+ * Có giới hạn tốc độ (5 lần / 15 phút theo email và theo IP), tính cả email không tồn tại.
+ */
+export async function startReset(deps: PinDeps, email: string, ip: string): Promise<ActionResult<{ mode: ResetMode }>> {
+  const times = await deps.startTimes(email, ip)
+  const lock = evaluateStartLock(times.email, times.ip, deps.now())
+  if (lock.locked) return { ok: false, error: lockMessage(lock.retryAfterMs) }
+  await deps.recordStart(email, ip)
+  // Ghi nhật ký đúng một lần, ở lần gọi làm chạm ngưỡng.
+  const recent = (ts: number[]) => ts.filter((t) => deps.now() - t < WINDOW_MS).length + 1
+  if (recent(times.email) === 5 || recent(times.ip) === 5) await deps.logEvent({ kind: "locked_out", email, ip })
   const userId = await deps.findUserId(email)
-  return userId && (await deps.hasPin(userId)) ? "enter_pin" : "set_pin"
+  const mode: ResetMode = userId && (await deps.hasPin(userId)) ? "enter_pin" : "set_pin"
+  return { ok: true, data: { mode } }
 }
 
 async function lockStatus(deps: PinDeps, email: string, ip: string) {

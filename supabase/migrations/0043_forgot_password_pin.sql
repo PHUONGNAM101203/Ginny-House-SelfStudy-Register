@@ -22,8 +22,12 @@ create table if not exists pin_attempts (
   email text not null,
   ip text not null,
   succeeded boolean not null default false,
+  -- 'verify' = thử PIN/mật khẩu (bước 2, đổi PIN); 'start' = mỗi lần nhập email ở bước 1.
+  kind text not null default 'verify',
   created_at timestamptz not null default now()
 );
+alter table pin_attempts add column if not exists kind text not null default 'verify';
+create index if not exists pin_attempts_ip_created_idx on pin_attempts (ip, created_at desc);
 create index if not exists pin_attempts_email_ip_created_idx
   on pin_attempts (email, ip, created_at desc);
 create index if not exists pin_attempts_email_created_idx

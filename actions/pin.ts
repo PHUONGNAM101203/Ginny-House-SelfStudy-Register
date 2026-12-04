@@ -7,7 +7,7 @@ import {
   adminResetPassword,
   adminResetPin,
   changePin,
-  getResetMode,
+  startReset,
   resetPasswordWithPin,
   type ResetMode,
 } from "@/lib/pin/service"
@@ -37,7 +37,7 @@ export async function forgotPasswordStartAction(input: unknown): Promise<ActionR
   const parsed = forgotStartSchema.safeParse(input)
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) }
   try {
-    return { ok: true, data: { mode: await getResetMode(createPinDeps(), parsed.data.email) } }
+    return await startReset(createPinDeps(), parsed.data.email, await clientIp())
   } catch (error) {
     console.error("forgotPasswordStartAction failed", error)
     return { ok: false, error: UNEXPECTED }

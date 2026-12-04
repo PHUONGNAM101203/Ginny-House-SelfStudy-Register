@@ -30,3 +30,18 @@ export function lockMessage(retryAfterMs: number): string {
   const minutes = Math.max(1, Math.ceil(retryAfterMs / 60000))
   return `Nhập sai quá nhiều lần. Vui lòng thử lại sau ${minutes} phút.`
 }
+
+export const MAX_STARTS_PER_EMAIL = 5
+export const MAX_STARTS_PER_IP = 5
+
+/**
+ * Bước 1 (nhập email): mỗi lần gọi đều tính, đúng hay sai, vì chính việc dò email
+ * là thứ cần chặn. 5 lần / 15 phút theo email (mọi IP) và 5 lần / 15 phút theo IP
+ * (mọi email); khoá tới 15 phút sau lần gần nhất.
+ */
+export function evaluateStartLock(emailTimes: number[], ipTimes: number[], now: number): LockState {
+  const a = lockFor(emailTimes, MAX_STARTS_PER_EMAIL, now)
+  const b = lockFor(ipTimes, MAX_STARTS_PER_IP, now)
+  if (a.locked && b.locked) return { locked: true, retryAfterMs: Math.max(a.retryAfterMs, b.retryAfterMs) }
+  return a.locked ? a : b
+}

@@ -64,6 +64,7 @@ export function createPinDeps(): PinDeps {
         .select("ip, created_at")
         .eq("email", email)
         .eq("succeeded", false)
+        .eq("kind", "verify")
         .gte("created_at", since)
       fail("fail times", error)
       const rows = data ?? []
@@ -75,6 +76,21 @@ export function createPinDeps(): PinDeps {
       fail("record attempt", error)
       // Dọn dần, bảng không phình mãi.
       await admin.from("pin_attempts").delete().lt("created_at", new Date(Date.now() - DAY_MS).toISOString())
+    },
+    async startTimes(email, ip) {
+      const since = new Date(Date.now() - WINDOW_MS).toISOString()
+      const [byEmail, byIp] = await Promise.all([
+        admin.from("pin_attempts").select("created_at").eq("kind", "start").eq("email", email).gte("created_at", since),
+        admin.from("pin_attempts").select("created_at").eq("kind", "start").eq("ip", ip).gte("created_at", since),
+      ])
+      fail("start times", byEmail.error)
+      fail("start times", byIp.error)
+      const ms = (r: { created_at: string }) => new Date(r.created_at).getTime()
+      return { email: (byEmail.data ?? []).map(ms), ip: (byIp.data ?? []).map(ms) }
+    },
+    async recordStart(email, ip) {
+      const { error } = await admin.from("pin_attempts").insert({ email, ip, succeeded: false, kind: "start" })
+      fail("record start", error)
     },
     async logEvent(e) {
       const { error } = await admin.from("auth_security_events").insert({
