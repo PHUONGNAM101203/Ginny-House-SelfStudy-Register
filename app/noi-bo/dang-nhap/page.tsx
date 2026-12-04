@@ -79,7 +79,7 @@ export default function LoginPage() {
                   </div>
 
                   <div className="-mt-1 text-right">
-        <Link href="/noi-bo/quen-mat-khau" className="text-sm font-medium text-primary hover:underline">
+        <Link href="/noi-bo/quen-mat-khau" className="text-sm font-medium text-foreground underline-offset-4 hover:underline">
           Quên mật khẩu?
         </Link>
       </div>
