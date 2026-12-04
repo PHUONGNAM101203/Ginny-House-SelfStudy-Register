@@ -30,12 +30,13 @@ export async function proxy(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }))
 
   const path = request.nextUrl.pathname
-  const isInternal = path.startsWith("/noi-bo") && path !== "/noi-bo/dang-nhap"
+  const isPublicAuthPage = path === "/noi-bo/dang-nhap" || path === "/noi-bo/quen-mat-khau"
+  const isInternal = path.startsWith("/noi-bo") && !isPublicAuthPage
 
   if (isInternal && !user) {
     return NextResponse.redirect(new URL("/noi-bo/dang-nhap", request.url))
   }
-  if (path === "/noi-bo/dang-nhap" && user) {
+  if (isPublicAuthPage && user) {
     return NextResponse.redirect(new URL("/noi-bo/lich", request.url))
   }
   // A signed-in staff member landing on "/" (the guest booking page — e.g. a

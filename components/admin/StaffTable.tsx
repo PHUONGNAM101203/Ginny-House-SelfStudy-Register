@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { DialogForm } from "@/components/ui/dialog-form"
 import { ResponsiveList } from "@/components/admin/ResponsiveList"
 import { DeleteConfirmButton } from "@/components/admin/DeleteConfirmButton"
+import { StaffSecurityActions } from "@/components/admin/StaffSecurityActions"
 
 type Staff = { id: string; full_name: string; role: string }
 
@@ -81,6 +82,7 @@ export function StaffTable({ staff, currentUserId }: { staff: Staff[]; currentUs
                 <TableCell className="text-right">
                   <div className="flex items-center justify-end gap-1">
                     <EditStaffDialog staff={s} />
+                    {s.id !== currentUserId && <StaffSecurityActions staff={s} />}
                     {s.id !== currentUserId && (
                       <DeleteConfirmButton
                         title={`Xoá tài khoản ${s.full_name}?`}
@@ -103,6 +105,7 @@ export function StaffTable({ staff, currentUserId }: { staff: Staff[]; currentUs
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <EditStaffDialog staff={s} />
+            {s.id !== currentUserId && <StaffSecurityActions staff={s} />}
             {s.id !== currentUserId && (
               <DeleteConfirmButton
                 title={`Xoá tài khoản ${s.full_name}?`}
