@@ -1,34 +1,44 @@
 import { describe, it, expect } from "vitest"
-import { evaluateLock, lockMessage, WINDOW_MS } from "@/lib/pin/rate-limit"
+import { decideAttempt, lockMessage, WINDOW_MS, type AttemptRecord } from "@/lib/pin/rate-limit"
 
 const NOW = 1_000_000_000
-const ago = (ms: number) => NOW - ms
+const rec = (email: string, ip: string, agoMs: number): AttemptRecord => ({ email, ip, at: NOW - agoMs })
+const many = (n: number, email: (i: number) => string, ip: (i: number) => string) =>
+  Array.from({ length: n }, (_, i) => rec(email(i), ip(i), 1000 * (i + 1)))
 
-describe("evaluateLock", () => {
-  it("is open below 5 failures for email+IP", () => {
-    const f = [ago(1000), ago(2000), ago(3000), ago(4000)]
-    expect(evaluateLock(f, f, NOW).locked).toBe(false)
+describe("decideAttempt — verify (PIN / mật khẩu hiện tại)", () => {
+  it("allows below 5 failures for email+IP, and flags the 5th as hitting the limit", () => {
+    const f = many(3, () => "a", () => "1")
+    expect(decideAttempt("verify", f, "a", "1", NOW)).toEqual({ allowed: true, hitLimit: false })
+    const f4 = many(4, () => "a", () => "1")
+    expect(decideAttempt("verify", f4, "a", "1", NOW)).toEqual({ allowed: true, hitLimit: true })
   })
-  it("locks at 5 failures within 15 minutes, until 15 minutes after the latest", () => {
-    const f = [ago(60000), ago(50000), ago(40000), ago(30000), ago(20000)]
-    const r = evaluateLock(f, f, NOW)
-    expect(r).toEqual({ locked: true, retryAfterMs: WINDOW_MS - 20000 })
+  it("locks at 5 failures within 15 minutes until 15 minutes after the latest", () => {
+    const f = many(5, () => "a", () => "1")
+    expect(decideAttempt("verify", f, "a", "1", NOW)).toEqual({ allowed: false, retryAfterMs: WINDOW_MS - 1000 })
   })
   it("ignores failures older than 15 minutes", () => {
-    const f = [ago(WINDOW_MS + 1), ago(WINDOW_MS + 2), ago(WINDOW_MS + 3), ago(WINDOW_MS + 4), ago(1000)]
-    expect(evaluateLock(f, f, NOW).locked).toBe(false)
-  })
-  it("unlocks once the lock period has passed", () => {
-    const f = [ago(WINDOW_MS + 5), ago(WINDOW_MS + 4), ago(WINDOW_MS + 3), ago(WINDOW_MS + 2), ago(WINDOW_MS + 1)]
-    expect(evaluateLock(f, f, NOW).locked).toBe(false)
-  })
-  it("failures from other IPs do not lock this IP", () => {
-    const other = Array.from({ length: 6 }, (_, i) => ago(1000 * (i + 1)))
-    expect(evaluateLock([], other, NOW).locked).toBe(false)
+    const f = many(5, () => "a", () => "1").map((r) => ({ ...r, at: NOW - WINDOW_MS - 1 }))
+    expect(decideAttempt("verify", f, "a", "1", NOW).allowed).toBe(true)
   })
   it("rotating IPs cannot dodge the per-email ceiling (15)", () => {
-    const many = Array.from({ length: 15 }, (_, i) => ago(1000 * (i + 1)))
-    expect(evaluateLock([], many, NOW).locked).toBe(true)
+    const f = many(15, () => "a", (i) => `ip${i}`)
+    expect(decideAttempt("verify", f, "a", "new-ip", NOW).allowed).toBe(false)
+  })
+  it("one IP sweeping many emails is capped at 10", () => {
+    const f = many(10, (i) => `e${i}`, () => "1")
+    expect(decideAttempt("verify", f, "fresh@x", "1", NOW).allowed).toBe(false)
+    expect(decideAttempt("verify", f, "fresh@x", "2", NOW).allowed).toBe(true)
+  })
+})
+
+describe("decideAttempt — start (bước 1)", () => {
+  it("5 per IP across emails, 5 per email across IPs", () => {
+    const byIp = many(5, (i) => `e${i}`, () => "1")
+    expect(decideAttempt("start", byIp, "x", "1", NOW).allowed).toBe(false)
+    const byEmail = many(5, () => "a", (i) => `ip${i}`)
+    expect(decideAttempt("start", byEmail, "a", "zz", NOW).allowed).toBe(false)
+    expect(decideAttempt("start", byEmail, "b", "zz", NOW).allowed).toBe(true)
   })
 })
 

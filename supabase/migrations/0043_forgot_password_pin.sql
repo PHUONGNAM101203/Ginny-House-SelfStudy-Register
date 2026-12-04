@@ -71,3 +71,87 @@ $$;
 
 revoke execute on function find_auth_user_id_by_email(text) from public, anon, authenticated;
 grant execute on function find_auth_user_id_by_email(text) to service_role;
+
+-- 5. Lấy "một lượt thử" NGUYÊN TỬ. Đếm và ghi nằm trong cùng một giao dịch, giữ
+--    khoá advisory theo email rồi theo IP (luôn đúng thứ tự này nên không kẹt
+--    khoá chéo). Gọi TRƯỚC khi so PIN: 50 request song song chỉ có đúng số lượt
+--    được phép lọt qua, phần còn lại bị chặn mà không được so PIN.
+--    p_kind 'start' = bước 1 (nhập email): mọi lần gọi đều tính, 5/email, 5/IP.
+--    p_kind 'verify' = thử PIN / mật khẩu hiện tại: chỉ tính lượt chưa thành
+--    công (server đánh dấu succeeded sau khi đúng), 5/email+IP, 15/email, 10/IP.
+--    Cửa sổ 15 phút; bị chặn thì không ghi thêm nên không kéo dài khoá.
+--    Hằng số phải khớp lib/pin/rate-limit.ts (LIMITS).
+create or replace function pin_take_attempt(p_kind text, p_email text, p_ip text)
+returns table (allowed boolean, retry_after_ms bigint, attempt_id uuid, hit_limit boolean)
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  c_window constant interval := interval '15 minutes';
+  c_inf constant int := 2147483647;
+  v_now timestamptz := clock_timestamp();
+  v_max_email_ip int; v_max_email int; v_max_ip int;
+  v_n_email_ip int; v_n_email int; v_n_ip int;
+  v_last_email_ip timestamptz; v_last_email timestamptz; v_last_ip timestamptz;
+  v_retry bigint := 0;
+  v_id uuid;
+begin
+  if p_kind = 'start' then
+    v_max_email_ip := c_inf; v_max_email := 5; v_max_ip := 5;
+  elsif p_kind = 'verify' then
+    v_max_email_ip := 5; v_max_email := 15; v_max_ip := 10;
+  else
+    raise exception 'pin_take_attempt: kind không hợp lệ';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('pin:email:' || p_email, 0));
+  perform pg_advisory_xact_lock(hashtextextended('pin:ip:' || p_ip, 0));
+
+  delete from public.pin_attempts where created_at < v_now - interval '1 day';
+
+  select count(*), max(created_at) into v_n_email_ip, v_last_email_ip
+    from public.pin_attempts
+   where kind = p_kind and not succeeded and email = p_email and ip = p_ip and created_at > v_now - c_window;
+  select count(*), max(created_at) into v_n_email, v_last_email
+    from public.pin_attempts
+   where kind = p_kind and not succeeded and email = p_email and created_at > v_now - c_window;
+  select count(*), max(created_at) into v_n_ip, v_last_ip
+    from public.pin_attempts
+   where kind = p_kind and not succeeded and ip = p_ip and created_at > v_now - c_window;
+
+  if v_n_email_ip >= v_max_email_ip then
+    v_retry := greatest(v_retry, (extract(epoch from (v_last_email_ip + c_window - v_now)) * 1000)::bigint);
+  end if;
+  if v_n_email >= v_max_email then
+    v_retry := greatest(v_retry, (extract(epoch from (v_last_email + c_window - v_now)) * 1000)::bigint);
+  end if;
+  if v_n_ip >= v_max_ip then
+    v_retry := greatest(v_retry, (extract(epoch from (v_last_ip + c_window - v_now)) * 1000)::bigint);
+  end if;
+  if v_retry > 0 then
+    return query select false, v_retry, null::uuid, false;
+    return;
+  end if;
+
+  insert into public.pin_attempts (email, ip, succeeded, kind, created_at)
+  values (p_email, p_ip, false, p_kind, clock_timestamp())
+  returning id into v_id;
+
+  return query select true, 0::bigint, v_id,
+    (v_n_email_ip + 1 = v_max_email_ip or v_n_email + 1 = v_max_email or v_n_ip + 1 = v_max_ip);
+end;
+$$;
+
+revoke execute on function pin_take_attempt(text, text, text) from public, anon, authenticated;
+grant execute on function pin_take_attempt(text, text, text) to service_role;
+
+-- 6. Thu hồi mọi phiên đăng nhập của một user (xoá auth.sessions, refresh token
+--    đi theo do ON DELETE CASCADE). Gọi sau khi đặt lại mật khẩu.
+create or replace function revoke_user_sessions(p_user_id uuid)
+returns void
+language sql security definer set search_path = ''
+as $$
+  delete from auth.sessions where user_id = p_user_id;
+$$;
+
+revoke execute on function revoke_user_sessions(uuid) from public, anon, authenticated;
+grant execute on function revoke_user_sessions(uuid) to service_role;

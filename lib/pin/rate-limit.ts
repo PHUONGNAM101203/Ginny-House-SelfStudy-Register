@@ -1,47 +1,51 @@
-// Giới hạn thử: 5 lần sai trong 15 phút theo email + IP thì khoá 15 phút kể
-// từ lần sai gần nhất. Thêm một trần theo riêng email (mọi IP) để đổi IP
-// không né được: 6 chữ số chỉ có 1.000.000 khả năng.
+// Giới hạn thử, bản thuần (không chạm DB). Bản chạy thật là hàm Postgres
+// pin_take_attempt (migration 0043) — nguyên tử, chống gửi song song. Hằng số
+// ở hai nơi phải khớp. Bản này dùng cho test và cho thông báo.
 export const WINDOW_MS = 15 * 60 * 1000
-export const MAX_FAILS_PER_EMAIL_IP = 5
-export const MAX_FAILS_PER_EMAIL = 15
 
-export type LockState = { locked: false } | { locked: true; retryAfterMs: number }
+export type AttemptKind = "start" | "verify"
 
-function lockFor(failTimes: number[], max: number, now: number): LockState {
-  const recent = failTimes.filter((t) => now - t < WINDOW_MS)
-  if (recent.length < max) return { locked: false }
-  const retryAfterMs = Math.max(...recent) + WINDOW_MS - now
-  return retryAfterMs > 0 ? { locked: true, retryAfterMs } : { locked: false }
+type Limits = { emailIp: number; email: number; ip: number }
+
+// start  = bước 1 (nhập email): 5/email, 5/IP, mọi lần gọi đều tính.
+// verify = thử PIN / mật khẩu hiện tại: 5/email+IP, 15/email (đổi IP không né
+//          được; 6 chữ số chỉ có 1.000.000 khả năng), 10/IP (chống quét nhiều email).
+export const LIMITS: Record<AttemptKind, Limits> = {
+  start: { emailIp: Infinity, email: 5, ip: 5 },
+  verify: { emailIp: 5, email: 15, ip: 10 },
 }
 
-/** Mốc thời gian (ms) các lần sai gần đây; trả về khoá nào đang áp dụng. */
-export function evaluateLock(
-  failsForEmailIp: number[],
-  failsForEmail: number[],
+export type AttemptRecord = { email: string; ip: string; at: number }
+export type AttemptDecision =
+  | { allowed: false; retryAfterMs: number }
+  | { allowed: true; hitLimit: boolean }
+
+/** `failures`: các lượt chưa thành công cùng kind. Bị chặn thì khoá tới 15 phút sau lượt gần nhất của chiều bị chạm. */
+export function decideAttempt(
+  kind: AttemptKind,
+  failures: AttemptRecord[],
+  email: string,
+  ip: string,
   now: number
-): LockState {
-  const a = lockFor(failsForEmailIp, MAX_FAILS_PER_EMAIL_IP, now)
-  const b = lockFor(failsForEmail, MAX_FAILS_PER_EMAIL, now)
-  if (a.locked && b.locked) return { locked: true, retryAfterMs: Math.max(a.retryAfterMs, b.retryAfterMs) }
-  return a.locked ? a : b
+): AttemptDecision {
+  const limits = LIMITS[kind]
+  const recent = failures.filter((f) => now - f.at < WINDOW_MS)
+  const dims: [AttemptRecord[], number][] = [
+    [recent.filter((f) => f.email === email && f.ip === ip), limits.emailIp],
+    [recent.filter((f) => f.email === email), limits.email],
+    [recent.filter((f) => f.ip === ip), limits.ip],
+  ]
+  let retryAfterMs = 0
+  for (const [rows, max] of dims) {
+    if (rows.length >= max) {
+      retryAfterMs = Math.max(retryAfterMs, Math.max(...rows.map((r) => r.at)) + WINDOW_MS - now)
+    }
+  }
+  if (retryAfterMs > 0) return { allowed: false, retryAfterMs }
+  return { allowed: true, hitLimit: dims.some(([rows, max]) => rows.length + 1 === max) }
 }
 
 export function lockMessage(retryAfterMs: number): string {
   const minutes = Math.max(1, Math.ceil(retryAfterMs / 60000))
   return `Nhập sai quá nhiều lần. Vui lòng thử lại sau ${minutes} phút.`
-}
-
-export const MAX_STARTS_PER_EMAIL = 5
-export const MAX_STARTS_PER_IP = 5
-
-/**
- * Bước 1 (nhập email): mỗi lần gọi đều tính, đúng hay sai, vì chính việc dò email
- * là thứ cần chặn. 5 lần / 15 phút theo email (mọi IP) và 5 lần / 15 phút theo IP
- * (mọi email); khoá tới 15 phút sau lần gần nhất.
- */
-export function evaluateStartLock(emailTimes: number[], ipTimes: number[], now: number): LockState {
-  const a = lockFor(emailTimes, MAX_STARTS_PER_EMAIL, now)
-  const b = lockFor(ipTimes, MAX_STARTS_PER_IP, now)
-  if (a.locked && b.locked) return { locked: true, retryAfterMs: Math.max(a.retryAfterMs, b.retryAfterMs) }
-  return a.locked ? a : b
 }

@@ -82,7 +82,7 @@ export function StaffTable({ staff, currentUserId }: { staff: Staff[]; currentUs
                 <TableCell className="text-right">
                   <div className="flex items-center justify-end gap-1">
                     <EditStaffDialog staff={s} />
-<StaffSecurityActions staff={s} />
+                    {s.id !== currentUserId && <StaffSecurityActions staff={s} />}
                     {s.id !== currentUserId && (
                       <DeleteConfirmButton
                         title={`Xoá tài khoản ${s.full_name}?`}
@@ -105,7 +105,7 @@ export function StaffTable({ staff, currentUserId }: { staff: Staff[]; currentUs
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <EditStaffDialog staff={s} />
-<StaffSecurityActions staff={s} />
+            {s.id !== currentUserId && <StaffSecurityActions staff={s} />}
             {s.id !== currentUserId && (
               <DeleteConfirmButton
                 title={`Xoá tài khoản ${s.full_name}?`}
