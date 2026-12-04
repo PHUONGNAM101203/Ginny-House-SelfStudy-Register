@@ -3,7 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ChevronDownIcon, LayoutDashboardIcon, LogOutIcon, Loader2Icon, UserIcon } from "lucide-react"
+import { ChevronDownIcon, LayoutDashboardIcon, KeyRoundIcon, LogOutIcon, Loader2Icon, UserIcon } from "lucide-react"
 import { createBrowserClient } from "@/lib/supabase/client"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { ChangePinDialog } from "@/components/auth/ChangePinDialog"
 import type { Profile } from "@/types"
 
 const ROLE_LABELS: Record<Profile["role"], string> = {
@@ -27,6 +28,7 @@ const ROLE_LABELS: Record<Profile["role"], string> = {
 export function UserMenu({ profile }: { profile: Profile }) {
   const router = useRouter()
   const [signingOut, setSigningOut] = useState(false)
+  const [pinOpen, setPinOpen] = useState(false)
   const trimmed = profile.fullName.trim()
   const initial = trimmed.charAt(0).toUpperCase() || "?"
   // Vietnamese names are addressed by the given name, which is the last
@@ -48,6 +50,7 @@ export function UserMenu({ profile }: { profile: Profile }) {
   }
 
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger className="flex shrink-0 items-center gap-1.5 rounded-full py-1 pr-1 pl-1 outline-none transition-colors hover:bg-accent sm:gap-2 sm:pr-2.5">
         <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
@@ -76,6 +79,10 @@ export function UserMenu({ profile }: { profile: Profile }) {
             Dashboard
           </Link>
         </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setPinOpen(true)}>
+          <KeyRoundIcon />
+          Đổi mã PIN
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" disabled={signingOut} onSelect={handleSignOut}>
           {signingOut ? <Loader2Icon className="animate-spin motion-reduce:animate-none" /> : <LogOutIcon />}
@@ -83,5 +90,7 @@ export function UserMenu({ profile }: { profile: Profile }) {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    <ChangePinDialog open={pinOpen} onOpenChange={setPinOpen} />
+    </>
   )
 }
