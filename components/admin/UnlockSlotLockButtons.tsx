@@ -4,6 +4,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { deactivateSlotLockAction, endSlotLockAfterThisWeekAction } from "@/actions/slot-locks"
 import { Button } from "@/components/ui/button"
+import { Textarea } from "@/components/ui/textarea"
 
 type Mode = "next-week" | "now"
 
@@ -31,22 +32,24 @@ export function UnlockSlotLockButtons({
 }) {
   const [pending, setPending] = useState<Mode | null>(null)
   const [busy, setBusy] = useState(false)
+  const [reason, setReason] = useState("")
 
   async function confirm() {
     if (!pending) return
     setBusy(true)
     if (pending === "next-week") {
-      const result = await endSlotLockAfterThisWeekAction(lockId)
+      const result = await endSlotLockAfterThisWeekAction(lockId, reason)
       setBusy(false)
       if (!result.ok) return toast.error(result.error)
       toast.success(`Tuần này vẫn khoá, từ tuần sau mở (hết hiệu lực ${dm(result.data.effectiveTo)})`)
     } else {
-      const result = await deactivateSlotLockAction(lockId)
+      const result = await deactivateSlotLockAction(lockId, reason)
       setBusy(false)
       if (!result.ok) return toast.error(result.error)
       toast.success(repeats ? "Đã gỡ khoá, áp dụng cho cả tuần này" : "Đã gỡ khoá")
     }
     setPending(null)
+    setReason("")
     onDone?.()
   }
 
@@ -60,11 +63,19 @@ export function UnlockSlotLockButtons({
               ? "Gỡ khoá ngay: học sinh đặt được chỗ này liền, cả tuần này. Chắc chắn gỡ?"
               : "Gỡ khoá: học sinh đặt được chỗ này liền. Chắc chắn gỡ?"}
         </p>
+        <Textarea
+          aria-label="Lý do gỡ khoá"
+          placeholder="Lý do gỡ khoá (bắt buộc, tối đa 300 ký tự)"
+          maxLength={300}
+          rows={2}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+        />
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="destructive" disabled={busy} onClick={confirm}>
+          <Button size="sm" variant="destructive" disabled={busy || reason.trim() === ""} onClick={confirm}>
             {busy ? "Đang gỡ..." : "Xác nhận gỡ khoá"}
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPending(null)}>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setPending(null); setReason("") }}>
             Không gỡ nữa
           </Button>
         </div>

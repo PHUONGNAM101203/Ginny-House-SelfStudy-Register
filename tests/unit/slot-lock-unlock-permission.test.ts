@@ -43,29 +43,54 @@ beforeEach(() => {
 describe("gỡ khoá lịch — phân quyền", () => {
   it("quản sinh không gỡ ngay được và không có thay đổi nào chạm DB", async () => {
     role = "quan_sinh"
-    await expect(deactivateSlotLockAction("lock-1")).rejects.toBeInstanceOf(Redirected)
+    await expect(deactivateSlotLockAction("lock-1", "Thi thử xong")).rejects.toBeInstanceOf(Redirected)
     expect(update).not.toHaveBeenCalled()
   })
 
   it("quản sinh không gỡ từ tuần sau được", async () => {
     role = "quan_sinh"
-    await expect(endSlotLockAfterThisWeekAction("lock-1")).rejects.toBeInstanceOf(Redirected)
+    await expect(endSlotLockAfterThisWeekAction("lock-1", "Mở lại")).rejects.toBeInstanceOf(Redirected)
     expect(update).not.toHaveBeenCalled()
   })
 
   it("admin gỡ ngay: chỉ đặt active=false đúng khoá đó", async () => {
     role = "admin"
-    await expect(deactivateSlotLockAction("lock-1")).resolves.toEqual({ ok: true, data: null })
-    expect(update).toHaveBeenCalledWith({ active: false })
+    await expect(deactivateSlotLockAction("lock-1", "Thi thử xong")).resolves.toEqual({ ok: true, data: null })
+    expect(update).toHaveBeenCalledWith({
+      active: false,
+      deactivated_by: "u1",
+      deactivated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      deactivate_reason: "Thi thử xong",
+    })
     expect(eq).toHaveBeenCalledWith("id", "lock-1")
   })
 
   it("admin gỡ từ tuần sau: đặt effective_to là Chủ nhật, không tắt khoá", async () => {
     role = "admin"
-    const res = await endSlotLockAfterThisWeekAction("lock-2")
+    const res = await endSlotLockAfterThisWeekAction("lock-2", "  Mở cho tuần sau  ")
     expect(res.ok).toBe(true)
     const arg = update.mock.calls[0][0] as Record<string, unknown>
-    expect(Object.keys(arg)).toEqual(["effective_to"])
+    expect(Object.keys(arg).sort()).toEqual(["deactivate_reason", "deactivated_at", "deactivated_by", "effective_to"])
+    expect(arg.deactivated_by).toBe("u1")
+    expect(arg.deactivate_reason).toBe("Mở cho tuần sau")
+    expect(arg).not.toHaveProperty("active")
     expect(eq).toHaveBeenCalledWith("id", "lock-2")
+  })
+
+  it("lý do bắt buộc: trống hoặc quá 300 ký tự thì không ghi gì", async () => {
+    role = "admin"
+    for (const bad of ["", "   ", "x".repeat(301)]) {
+      const a = await deactivateSlotLockAction("lock-3", bad)
+      const b = await endSlotLockAfterThisWeekAction("lock-3", bad)
+      expect(a.ok).toBe(false)
+      expect(b.ok).toBe(false)
+    }
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it("quản sinh vẫn bị chặn dù có lý do hợp lệ", async () => {
+    role = "quan_sinh"
+    await expect(deactivateSlotLockAction("lock-1", "ok")).rejects.toBeInstanceOf(Redirected)
+    expect(update).not.toHaveBeenCalled()
   })
 })

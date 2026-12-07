@@ -70,3 +70,10 @@ export function toLockColumns(input: SlotLockInput): {
 export const DAY_LABELS: Record<number, string> = {
   1: "Thứ 2", 2: "Thứ 3", 3: "Thứ 4", 4: "Thứ 5", 5: "Thứ 6", 6: "Thứ 7", 7: "Chủ nhật",
 }
+
+/** Lý do gỡ khoá: bắt buộc, để nhật ký có nghĩa (migration 0044 chặn cùng giới hạn). */
+export const unlockReasonSchema = z
+  .string()
+  .trim()
+  .min(1, "Nhập lý do gỡ khoá")
+  .max(300, "Lý do tối đa 300 ký tự")
