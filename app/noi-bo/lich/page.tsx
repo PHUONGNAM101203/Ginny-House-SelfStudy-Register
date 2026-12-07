@@ -80,6 +80,7 @@ export default async function InternalCalendarPage({
             desks={schedule.desks} date={selectedDate} registrations={schedule.registrations} locks={schedule.locks}
             canBook
             canCancel
+            canUnlock={profile.role === "admin"}
             branchName={branches.find((b) => b.id === activeBranchId)?.name}
             phoneByStudentId={phoneByStudentId}
           />

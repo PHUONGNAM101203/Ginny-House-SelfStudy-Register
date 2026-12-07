@@ -4,7 +4,7 @@ import { Calendar, dateFnsLocalizer, type SlotInfo } from "react-big-calendar"
 import { format, startOfWeek, getDay, addMinutes, setHours, setMinutes } from "date-fns"
 import { vi } from "date-fns/locale"
 import type { Desk, RegistrationRow, SlotLock } from "@/lib/schedule-data"
-import { lockAppliesOn } from "@/lib/slot-locks"
+import { lockAppliesOn, locksCovering } from "@/lib/slot-locks"
 import { parseYmd } from "@/lib/vn-date"
 import "react-big-calendar/lib/css/react-big-calendar.css"
 import { bookingKind, BOOKING_KIND_LABEL, BOOKING_KIND_STYLE } from "@/lib/booking-kind"
@@ -156,13 +156,19 @@ function ceilToSlot(date: Date): Date {
  * DateNavigator, above and outside this component's scroll container.
  */
 export function ScheduleGrid({
-  desks, date: dateStr, registrations, locks, onSlotClick, phoneByStudentId,
+  desks, date: dateStr, registrations, locks, onSlotClick, onLockedSlotClick, phoneByStudentId,
 }: {
   desks: Desk[]
   /** "yyyy-MM-dd" — a calendar day, not an instant (see lib/vn-date.ts). */
   date: string
   registrations: RegistrationRow[]; locks: SlotLock[]
   onSlotClick: (payload: SlotClickPayload) => void
+  /**
+   * Clicking a locked cell. Left out, a locked cell stays a dead click (the
+   * guest page, and quản sinh); the admin's calendar passes it so the lock can
+   * be looked at and removed from the place it is seen.
+   */
+  onLockedSlotClick?: (payload: { desk: Desk; date: string; startTime: string; endTime: string; locks: SlotLock[] }) => void
   /** Staff-only — omitted entirely on the guest-facing page (see ScheduleGridClient). */
   phoneByStudentId?: Map<string, string>
 }) {
@@ -249,7 +255,13 @@ export function ScheduleGrid({
     if (!BLOCKS.some((b) => startTime >= b.start && startTime < b.end)) return
     // Enforcement lives here, not in slotPropGetter — the CSS class RBC
     // renders for a locked slot is visual only, it does not stop clicks.
-    if (isLocked(deskId, startTime, endTime)) return
+    if (isLocked(deskId, startTime, endTime)) {
+      onLockedSlotClick?.({
+        desk, date: dateStr, startTime, endTime,
+        locks: locksCovering(locks, deskId, dateStr, startTime, endTime),
+      })
+      return
+    }
     onSlotClick({ desk, date: dateStr, startTime, endTime, registration: findRegistration(deskId, startTime) })
   }
 

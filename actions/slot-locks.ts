@@ -4,7 +4,7 @@ import { revalidatePath, refresh } from "next/cache"
 import { addDays } from "date-fns"
 import { requireAdmin } from "@/lib/auth"
 import { createServerClient } from "@/lib/supabase/server"
-import { slotLockSchema, toLockColumns } from "@/lib/validations/slot-lock"
+import { slotLockSchema, toLockColumns, unlockReasonSchema } from "@/lib/validations/slot-lock"
 import { getMondayOfWeek } from "@/lib/week"
 import { parseYmd, toYmd, vietnamToday } from "@/lib/vn-date"
 import type { ActionResult } from "@/types"
@@ -54,12 +54,24 @@ export async function createSlotLockAction(input: unknown): Promise<ActionResult
  * Setting an end date on the current week instead keeps this week locked and
  * lets the lock lapse on its own from Monday.
  */
-export async function endSlotLockAfterThisWeekAction(id: string): Promise<ActionResult<{ effectiveTo: string }>> {
-  await requireAdmin()
+export async function endSlotLockAfterThisWeekAction(
+  id: string,
+  reason: string
+): Promise<ActionResult<{ effectiveTo: string }>> {
+  const profile = await requireAdmin()
+  const parsedReason = unlockReasonSchema.safeParse(reason)
+  if (!parsedReason.success) return { ok: false, error: parsedReason.error.issues[0]?.message ?? "Lý do không hợp lệ" }
   const sunday = toYmd(addDays(getMondayOfWeek(parseYmd(vietnamToday())), 6))
 
   const supabase = await createServerClient()
-  const { error } = await supabase.from("slot_locks").update({ effective_to: sunday }).eq("id", id)
+  const { error } = await supabase.from("slot_locks")
+    .update({
+      effective_to: sunday,
+      deactivated_by: profile.id,
+      deactivated_at: new Date().toISOString(),
+      deactivate_reason: parsedReason.data,
+    })
+    .eq("id", id)
   if (error) return { ok: false, error: error.message }
 
   revalidateLockPages()
@@ -71,10 +83,19 @@ export async function endSlotLockAfterThisWeekAction(id: string): Promise<Action
  * occasionally what someone means — but the button now says so, since
  * reaching for it when "từ tuần sau" was meant is the original incident.
  */
-export async function deactivateSlotLockAction(id: string): Promise<ActionResult<null>> {
-  await requireAdmin()
+export async function deactivateSlotLockAction(id: string, reason: string): Promise<ActionResult<null>> {
+  const profile = await requireAdmin()
+  const parsedReason = unlockReasonSchema.safeParse(reason)
+  if (!parsedReason.success) return { ok: false, error: parsedReason.error.issues[0]?.message ?? "Lý do không hợp lệ" }
   const supabase = await createServerClient()
-  const { error } = await supabase.from("slot_locks").update({ active: false }).eq("id", id)
+  const { error } = await supabase.from("slot_locks")
+    .update({
+      active: false,
+      deactivated_by: profile.id,
+      deactivated_at: new Date().toISOString(),
+      deactivate_reason: parsedReason.data,
+    })
+    .eq("id", id)
   if (error) return { ok: false, error: error.message }
 
   revalidateLockPages()
