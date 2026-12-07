@@ -48,6 +48,27 @@ export function lockAppliesOn(lock: SlotLockScope, date: string): boolean {
   return true
 }
 
+/**
+ * Every lock that stops a booking of `startTime`–`endTime` on `date` at this
+ * desk. A lock with no desk covers the whole cơ sở. The grid uses this both to
+ * hatch a cell and to tell an admin *which* lock they would be removing.
+ */
+export function locksCovering<T extends SlotLockScope & { deskId: string | null; startTime: string; endTime: string }>(
+  locks: readonly T[],
+  deskId: string,
+  date: string,
+  startTime: string,
+  endTime: string
+): T[] {
+  return locks.filter(
+    (l) =>
+      (l.deskId === deskId || l.deskId === null) &&
+      lockAppliesOn(l, date) &&
+      l.startTime < endTime &&
+      l.endTime > startTime
+  )
+}
+
 /** "2026-09-19" → "19/09". */
 function dm(date: string): string {
   const [, month, day] = date.split("-")

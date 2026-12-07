@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { lockAppliesOn, describeLockScope, lockDayLabel, type SlotLockScope } from "@/lib/slot-locks"
+import { lockAppliesOn, locksCovering, describeLockScope, lockDayLabel, type SlotLockScope } from "@/lib/slot-locks"
 
 // 2026-09-19 là Thứ 7 (isodow 6), 2026-09-26 là Thứ 7 kế tiếp,
 // 2026-09-20 là Chủ nhật.
@@ -81,5 +81,28 @@ describe("lockDayLabel", () => {
   it("names the weekday for a repeating lock and the date for a one-off", () => {
     expect(lockDayLabel(lock({ dayOfWeek: 6 }))).toBe("Thứ 7")
     expect(lockDayLabel(lock({ effectiveFrom: SAT, effectiveTo: SAT }))).toBe("Thứ 7 19/09")
+  })
+})
+
+describe("locksCovering", () => {
+  const base = { startTime: "08:00", endTime: "12:00", effectiveFrom: null, effectiveTo: null }
+  const deskLock = { ...base, id: "a", deskId: "d1", dayOfWeek: 6 }
+  const branchLock = { ...base, id: "b", deskId: null, dayOfWeek: null, effectiveFrom: SAT, effectiveTo: SAT }
+  const otherDesk = { ...base, id: "c", deskId: "d2", dayOfWeek: 6 }
+  const locks = [deskLock, branchLock, otherDesk]
+
+  it("lists every lock on a cell — a desk lock and a cả-cơ-sở lock can stack", () => {
+    expect(locksCovering(locks, "d1", SAT, "09:00", "09:30").map((l) => l.id)).toEqual(["a", "b"])
+  })
+
+  it("leaves out another desk's lock and a day the lock does not cover", () => {
+    expect(locksCovering(locks, "d1", NEXT_SAT, "09:00", "09:30").map((l) => l.id)).toEqual(["a"])
+    expect(locksCovering(locks, "d1", SUN, "09:00", "09:30")).toEqual([])
+  })
+
+  it("respects the time window: touching at the edge does not overlap", () => {
+    expect(locksCovering(locks, "d1", SAT, "12:00", "12:30")).toEqual([])
+    expect(locksCovering(locks, "d1", SAT, "07:30", "08:00")).toEqual([])
+    expect(locksCovering(locks, "d1", SAT, "11:30", "12:00").map((l) => l.id)).toEqual(["a", "b"])
   })
 })

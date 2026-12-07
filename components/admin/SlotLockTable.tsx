@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { toast } from "sonner"
-import { deactivateSlotLockAction, endSlotLockAfterThisWeekAction } from "@/actions/slot-locks"
+import { UnlockSlotLockButtons } from "@/components/admin/UnlockSlotLockButtons"
 import { cancelRegistrationAsAdminAction } from "@/actions/registrations"
 import { describeLockScope, lockDayLabel } from "@/lib/slot-locks"
 import { Button } from "@/components/ui/button"
@@ -102,18 +102,6 @@ export function SlotLockTable({
   branches: Branch[]
   conflictsByLock: Record<string, LockConflict[]>
 }) {
-  async function endAfterThisWeek(id: string) {
-    const result = await endSlotLockAfterThisWeekAction(id)
-    if (!result.ok) return toast.error(result.error)
-    toast.success(`Tuần này vẫn khoá, từ tuần sau mở (hết hiệu lực ${dm(result.data.effectiveTo)})`)
-  }
-
-  async function deactivate(id: string) {
-    const result = await deactivateSlotLockAction(id)
-    if (!result.ok) toast.error(result.error)
-    else toast.success("Đã gỡ khoá, áp dụng cho cả tuần này")
-  }
-
   if (branches.length === 0) {
     return <p className="text-sm text-muted-foreground">Chưa có cơ sở nào.</p>
   }
@@ -161,18 +149,7 @@ export function SlotLockTable({
 
                   {conflicts.length > 0 && <ConflictList conflicts={conflicts} />}
 
-                  <div className="flex flex-wrap gap-2">
-                    {/* Only a repeating lock has a "next week" to open up; a
-                        one-off already stops on its own. */}
-                    {repeats && (
-                      <Button size="sm" variant="outline" onClick={() => endAfterThisWeek(l.id)}>
-                        Gỡ khoá từ tuần sau
-                      </Button>
-                    )}
-                    <Button size="sm" variant="ghost" onClick={() => deactivate(l.id)}>
-                      Gỡ khoá ngay (cả tuần này)
-                    </Button>
-                  </div>
+                  <UnlockSlotLockButtons lockId={l.id} repeats={repeats} />
                 </div>
               )
             }}

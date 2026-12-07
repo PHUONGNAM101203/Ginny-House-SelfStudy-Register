@@ -38,6 +38,9 @@ export type RegistrationRow = {
  * than comparing these fields by hand.
  */
 export type SlotLock = {
+  /** Internal calendar only — the guest page never needs (or gets) a lock's id or reason. */
+  id?: string
+  reason?: string | null
   deskId: string | null
   dayOfWeek: number | null
   startTime: string
@@ -74,7 +77,7 @@ export async function getScheduleData(
       .limit(10000),
     supabase
       .from("slot_locks")
-      .select("desk_id, day_of_week, start_time, end_time, effective_from, effective_to")
+      .select("id, desk_id, day_of_week, start_time, end_time, effective_from, effective_to, reason")
       .eq("branch_id", branchId)
       .eq("active", true),
   ])
@@ -109,6 +112,7 @@ export async function getScheduleData(
     desks: sortDesks((desks ?? []) as Desk[]),
     registrations: visible,
     locks: (locks ?? []).map((l) => ({
+      ...(internal ? { id: l.id, reason: l.reason } : {}),
       deskId: l.desk_id,
       dayOfWeek: l.day_of_week,
       startTime: toHm(l.start_time),
